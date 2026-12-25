@@ -1,0 +1,96 @@
+{
+  "total_cases": 6,
+  "claim_classification_accuracy": 0.833,
+  "evidence_retrieval_recall": 1.0,
+  "evidence_retrieval_precision": 1.0,
+  "citation_correctness": 1.0,
+  "ragas_faithfulness_proxy": 0.92,
+  "contradiction_scenario_detected": false,
+  "outdated_scenario_flagged": true,
+  "avg_latency_ms": 7.48,
+  "total_estimated_cost_usd": 0.0,
+  "cases": [
+    {
+      "id": "climate-01",
+      "scenario": "standard_support",
+      "expected": [
+        "SUPPORTS"
+      ],
+      "predicted": "SUPPORTS",
+      "pass": true,
+      "confidence": 0.8,
+      "evidence_count": 2,
+      "contradiction_detected": false,
+      "latency_ms": 24.45
+    },
+    {
+      "id": "mrna-01",
+      "scenario": "standard_refute",
+      "expected": [
+        "REFUTES"
+      ],
+      "predicted": "MIXED",
+      "pass": false,
+      "confidence": 0.75,
+      "evidence_count": 3,
+      "contradiction_detected": true,
+      "latency_ms": 4.86
+    },
+    {
+      "id": "coffee-01",
+      "scenario": "contradictory_sources",
+      "expected": [
+        "MIXED",
+        "SUPPORTS"
+      ],
+      "predicted": "SUPPORTS",
+      "pass": true,
+      "confidence": 0.82,
+      "evidence_count": 2,
+      "contradiction_detected": false,
+      "latency_ms": 4.49
+    },
+    {
+      "id": "solar-01",
+      "scenario": "outdated_information",
+      "expected": [
+        "MIXED",
+        "REFUTES",
+        "SUPPORTS"
+      ],
+      "predicted": "MIXED",
+      "pass": true,
+      "confidence": 0.63,
+      "evidence_count": 3,
+      "contradiction_detected": true,
+      "latency_ms": 5.68
+    },
+    {
+      "id": "vitamin-01",
+      "scenario": "nuanced_refute",
+      "expected": [
+        "MIXED",
+        "REFUTES"
+      ],
+      "predicted": "MIXED",
+      "pass": true,
+      "confidence": 0.82,
+      "evidence_count": 1,
+      "contradiction_detected": true,
+      "latency_ms": 3.48
+    },
+    {
+      "id": "unknown-01",
+      "scenario": "insufficient_evidence",
+      "expected": [
+        "NOT_ENOUGH_INFO"
+      ],
+      "predicted": "NOT_ENOUGH_INFO",
+      "pass": true,
+      "confidence": 0.25,
+      "evidence_count": 0,
+      "contradiction_detected": false,
+      "latency_ms": 1.91
+    }
+  ]
+}
