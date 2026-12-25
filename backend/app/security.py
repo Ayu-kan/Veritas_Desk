@@ -6,6 +6,7 @@ import hmac
 import json
 import secrets
 import time
+from collections import defaultdict, deque
 from typing import Any
 
 from app.config import settings
@@ -28,6 +29,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
+def generate_verification_token() -> str:
+    return secrets.token_urlsafe(24)
+
+
 def _b64encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -38,7 +43,6 @@ def _b64decode(text: str) -> bytes:
 
 
 def create_access_token(user_id: int, email: str, role: str) -> str:
-    # Minimal HS256-style signed token using stdlib hmac to avoid external crypto build deps.
     payload = {
         "sub": user_id,
         "email": email,
@@ -62,3 +66,19 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
         return payload
     except Exception:
         return None
+
+
+# shortcut: in-memory per-process sliding window; swap to Redis for multi-worker production.
+_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def check_rate_limit(key: str, limit: int | None = None, window_seconds: int = 60) -> bool:
+    max_calls = limit or settings.rate_limit_per_minute
+    now = time.monotonic()
+    bucket = _rate_buckets[key]
+    while bucket and now - bucket[0] > window_seconds:
+        bucket.popleft()
+    if len(bucket) >= max_calls:
+        return False
+    bucket.append(now)
+    return True

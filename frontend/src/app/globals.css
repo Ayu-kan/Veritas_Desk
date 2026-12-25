@@ -70,13 +70,13 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   height: 60px;
-  gap: 24px;
+  gap: 20px;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   color: var(--ink);
   font-weight: 600;
   font-size: 16px;
@@ -90,7 +90,8 @@ a:hover {
 .nav {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
+  flex-wrap: wrap;
 }
 
 .nav a {
@@ -185,25 +186,31 @@ a:hover {
   white-space: nowrap;
 }
 
-.badge-SUPPORTS {
+.badge-peer_reviewed,
+.badge-pass,
+.badge-citation_backed {
   background: var(--support-bg);
   color: var(--support-fg);
   border-color: var(--support-bd);
 }
 
-.badge-REFUTES {
+.badge-retracted,
+.badge-fail {
   background: var(--refute-bg);
   color: var(--refute-fg);
   border-color: var(--refute-bd);
 }
 
-.badge-MIXED {
+.badge-preprint,
+.badge-corrected,
+.badge-unverified {
   background: var(--mixed-bg);
   color: var(--mixed-fg);
   border-color: var(--mixed-bd);
 }
 
-.badge-NOT_ENOUGH_INFO {
+.badge-not_found,
+.badge-opinion {
   background: var(--neutral-bg);
   color: var(--neutral-fg);
   border-color: var(--neutral-bd);
@@ -234,29 +241,21 @@ a:hover {
   color: var(--muted);
 }
 
-.citation-chip {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: #eae8e1;
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.citation-chip:hover {
-  background: var(--accent);
-  color: #ffffff;
-  text-decoration: none;
-}
-
 .callout {
   padding: 12px 14px;
   border-radius: var(--radius);
   border: 1px solid var(--mixed-bd);
   background: var(--mixed-bg);
   color: var(--mixed-fg);
+  font-size: 13px;
+}
+
+.info-box {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: #f3f2ed;
+  color: var(--ink);
   font-size: 13px;
 }
 
@@ -300,10 +299,18 @@ a:hover {
   text-align: left;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
+  vertical-align: top;
 }
 
 .table th {
   font-weight: 600;
   color: var(--muted);
   font-size: 13px;
+}
+
+.section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 4px;
 }

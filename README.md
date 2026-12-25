@@ -1,58 +1,46 @@
-# Evidence-Based Search & Validation Platform
+# Veritas Papers — Research Paper & Article Verification
 
-An AI-powered evidence intelligence platform that takes a research question or claim, gathers evidence across multiple reliable providers, extracts atomic claims, classifies supporting vs. contradicting evidence, evaluates source quality, detects conflicts, and produces citation-grounded reports with explicit uncertainty indicators.
+A transparent web platform dedicated to verifying whether a research paper or article comes from a genuine source, separating **source status**, **community relevance votes**, and **reviews/comments/disputes** into three independent blocks.
 
-## Architecture
+## Key Principles
 
-- **Backend (`backend/`):** Python, FastAPI, SQLAlchemy 2.0 (PostgreSQL + pgvector in production; SQLite fallback locally), hybrid vector + keyword retrieval, reranking, multi-node verification workflow (LangGraph-compatible state graph).
-- **Frontend (`frontend/`):** Next.js (App Router), TypeScript, Tailwind CSS — editorial research-desk interface with claim-level evidence cards, supporting/contradicting columns, clickable citations, source detail views, history, saved reports, auth, comments, and Markdown/JSON export.
-- **Evaluation (`backend/eval/`):** FEVER-style evaluation runner measuring claim classification accuracy, retrieval precision/recall, citation correctness, faithfulness, contradiction/outdated scenarios, latency, and estimated API cost.
-- **Infrastructure:** Dockerfiles for backend and frontend, `docker-compose.yml` (PostgreSQL with `pgvector`, Redis, backend, frontend), and GitHub Actions CI.
+- **"Source verified" ≠ scientifically proven.** That disclaimer is shown directly on every result page.
+- **Votes never change source status.**
+- **Full transparency:** Every check run (source, pass/fail, reason, evidence link) is shown per paper. All rules (verification, ranking, moderation, anti-abuse, AI disclosure, privacy) are public and versioned on `/rules`, and every moderator action is logged publicly on `/moderation-log` with appeal support.
+- **No secret weighting, paid results, or hidden AI.**
 
-## Quick Start (Local, Zero External Keys Required)
+## Quick Start
 
-### 1. Backend
+### Backend (FastAPI + SQLAlchemy)
 
-```bash
+```powershell
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-By default, the backend uses a local SQLite database (`sqlite:///./evidence.db`) and falls back to built-in offline/curated evidence adapters if live provider requests fail or no API keys are configured.
+Run tests:
 
-### 2. Frontend
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m pytest -v
+```
 
-```bash
+### Frontend (Next.js + TypeScript)
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Configure `NEXT_PUBLIC_API_URL` if the backend runs on another origin.
+Open `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL` if the backend runs on another origin, and `LIVE_PROVIDERS_ENABLED=true` in `.env` to query live Crossref, OpenAlex, Semantic Scholar, arXiv, and PubMed APIs.
 
-### 3. Tests & Evaluation
+## Pages
 
-```bash
-cd backend
-pytest -v
-python -m eval.run_eval
-```
-
-## Docker Compose (Production-like Stack)
-
-```bash
-cp .env.example .env
-docker compose up --build
-```
-
-## Documentation
-
-- [Research Notes & Benchmarks](docs/research_notes.md)
-- [SRS & System Architecture](docs/srs_and_architecture.md)
-- [Evaluation Report](docs/evaluation_report.md)
-- [Technical Documentation](docs/technical_docs.md)
-- [Implementation Plan](imp_plan.md)
+- `/` — Verify DOI, arXiv ID, or URL + list of recently checked papers
+- `/papers/[id]` — Three strictly separate blocks (Source status & check log, Community relevance votes, Reviews/comments/disputes)
+- `/upload` — Upload PDF or metadata with mandatory verifiable source link/identifier
+- `/rules` — Public plain-language rules with dated version history, AI disclosure, and privacy disclosure
+- `/moderation-log` — Public append-only moderator action log with user appeals
+- `/moderator` — Role-gated queue for open reports, proof disputes, and appeals

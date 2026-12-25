@@ -6,7 +6,6 @@ from sqlalchemy import (
     JSON,
     Boolean,
     DateTime,
-    Float,
     ForeignKey,
     Integer,
     String,
@@ -29,122 +28,166 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[str] = mapped_column(String(32), default="researcher", nullable=False)
+    role: Mapped[str] = mapped_column(String(32), default="user", nullable=False)  # user | moderator
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    verification_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    reports: Mapped[list["ResearchReport"]] = relationship(back_populates="owner")
-    comments: Mapped[list["Comment"]] = relationship(back_populates="author")
 
-
-class ResearchReport(Base):
-    __tablename__ = "research_reports"
+class Paper(Base):
+    __tablename__ = "papers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    query: Mapped[str] = mapped_column(Text, nullable=False, index=True)
-    normalized_query: Mapped[str] = mapped_column(Text, nullable=False)
-    sub_queries: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    summary: Mapped[str] = mapped_column(Text, nullable=False)
-    overall_verdict: Mapped[str] = mapped_column(String(32), nullable=False)
-    confidence: Mapped[float] = mapped_column(Float, nullable=False)
-    uncertainty_notes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    contradiction_detected: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    latency_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    estimated_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    workflow_trace: Mapped[list[dict]] = mapped_column(JSON, default=list, nullable=False)
-    providers_used: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    is_saved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
-
-    owner: Mapped["User | None"] = relationship(back_populates="reports")
-    claims: Mapped[list["Claim"]] = relationship(back_populates="report", cascade="all, delete-orphan")
-
-
-class Claim(Base):
-    __tablename__ = "claims"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    report_id: Mapped[int] = mapped_column(ForeignKey("research_reports.id", ondelete="CASCADE"), nullable=False, index=True)
-    text: Mapped[str] = mapped_column(Text, nullable=False)
-    verdict: Mapped[str] = mapped_column(String(32), nullable=False)  # SUPPORTS | REFUTES | NOT_ENOUGH_INFO | MIXED
-    confidence: Mapped[float] = mapped_column(Float, nullable=False)
-    rationale: Mapped[str] = mapped_column(Text, nullable=False)
-    uncertainty_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
-
-    report: Mapped["ResearchReport"] = relationship(back_populates="claims")
-    evidence_items: Mapped[list["Evidence"]] = relationship(back_populates="claim", cascade="all, delete-orphan")
-    comments: Mapped[list["Comment"]] = relationship(back_populates="claim", cascade="all, delete-orphan")
-
-
-class Source(Base):
-    __tablename__ = "sources"
-    __table_args__ = (UniqueConstraint("canonical_url", name="uq_sources_canonical_url"),)
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    identifier: Mapped[str] = mapped_column(String(512), unique=True, index=True, nullable=False)
+    identifier_type: Mapped[str] = mapped_column(String(16), nullable=False)  # doi | arxiv | url | pdf
     title: Mapped[str] = mapped_column(String(512), nullable=False)
-    url: Mapped[str] = mapped_column(String(1024), nullable=False)
-    canonical_url: Mapped[str] = mapped_column(String(1024), nullable=False, index=True)
-    domain: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
-    provider: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    source_type: Mapped[str] = mapped_column(String(64), default="web", nullable=False)
-    published_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
     authors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    snippet: Mapped[str] = mapped_column(Text, nullable=False)
-    content: Mapped[str] = mapped_column(Text, nullable=False)
-    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    quality_score: Mapped[float] = mapped_column(Float, default=0.5, nullable=False)
-    quality_reasons: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    # Stored as JSON float list for SQLite portability; pgvector column migration documented for Postgres.
-    embedding: Mapped[list[float]] = mapped_column(JSON, default=list, nullable=False)
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    venue: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    publisher: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    published_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cited_references_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cited_references: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    source_status: Mapped[str] = mapped_column(
+        String(32), default="unverified", nullable=False
+    )  # peer_reviewed | preprint | retracted | corrected | unverified | not_found
+    source_status_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    google_scholar_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    proof_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    pdf_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    pdf_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submitted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    evidence_items: Mapped[list["Evidence"]] = relationship(back_populates="source")
+    checks: Mapped[list["VerificationCheck"]] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", order_by="VerificationCheck.id"
+    )
+    proof_votes: Mapped[list["ProofVote"]] = relationship(back_populates="paper", cascade="all, delete-orphan")
+    reviews: Mapped[list["Review"]] = relationship(back_populates="paper", cascade="all, delete-orphan")
+    comments: Mapped[list["Comment"]] = relationship(
+        back_populates="paper", cascade="all, delete-orphan", order_by="Comment.created_at"
+    )
 
 
-class Evidence(Base):
-    __tablename__ = "evidence"
+class VerificationCheck(Base):
+    __tablename__ = "verification_checks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), nullable=False, index=True)
-    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True)
-    stance: Mapped[str] = mapped_column(String(32), nullable=False)  # SUPPORTS | REFUTES | NOT_ENOUGH_INFO
-    excerpt: Mapped[str] = mapped_column(Text, nullable=False)
-    vector_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    keyword_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    hybrid_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    rerank_score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
-    citation_label: Mapped[str] = mapped_column(String(32), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    passed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    matched_fields: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    details: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    claim: Mapped["Claim"] = relationship(back_populates="evidence_items")
-    source: Mapped["Source"] = relationship(back_populates="evidence_items")
+    paper: Mapped["Paper"] = relationship(back_populates="checks")
 
 
-class SearchHistory(Base):
-    __tablename__ = "search_history"
+class ProofVote(Base):
+    __tablename__ = "proof_votes"
+    __table_args__ = (UniqueConstraint("paper_id", "user_id", name="uq_proof_vote_paper_user"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    query: Mapped[str] = mapped_column(Text, nullable=False)
-    report_id: Mapped[int | None] = mapped_column(ForeignKey("research_reports.id", ondelete="SET NULL"), nullable=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    verdict: Mapped[str] = mapped_column(String(32), default="NOT_ENOUGH_INFO", nullable=False)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)  # confirm | dispute
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | resolved
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    paper: Mapped["Paper"] = relationship(back_populates="proof_votes")
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (UniqueConstraint("paper_id", "user_id", name="uq_review_paper_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    topic: Mapped[str] = mapped_column(String(200), nullable=False)
+    relevance: Mapped[str] = mapped_column(String(24), nullable=False)  # relevant | not_relevant
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    citation_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    label: Mapped[str] = mapped_column(String(24), default="opinion", nullable=False)  # citation_backed | opinion
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
+
+    paper: Mapped["Paper"] = relationship(back_populates="reviews")
 
 
 class Comment(Base):
     __tablename__ = "comments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id", ondelete="CASCADE"), nullable=False, index=True)
-    author_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    author_name: Mapped[str] = mapped_column(String(120), default="Anonymous", nullable=False)
+    paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("comments.id", ondelete="CASCADE"), nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
-    submitted_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    stance: Mapped[str] = mapped_column(String(32), default="NOTE", nullable=False)
+    is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
-    claim: Mapped["Claim"] = relationship(back_populates="comments")
-    author: Mapped["User | None"] = relationship(back_populates="comments")
+    paper: Mapped["Paper"] = relationship(back_populates="comments")
+
+
+class Report(Base):
+    __tablename__ = "reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False)  # paper | review | comment | proof_vote
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    rule_slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | resolved | dismissed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class RuleVersion(Base):
+    __tablename__ = "rule_versions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    version: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    published_at: Mapped[str] = mapped_column(String(32), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    rules: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class ModerationAction(Base):
+    __tablename__ = "moderation_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    moderator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    moderator_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    affected_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    rule_slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    appeals: Mapped[list["Appeal"]] = relationship(back_populates="moderation_action", cascade="all, delete-orphan")
+
+
+class Appeal(Base):
+    __tablename__ = "appeals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    action_id: Mapped[int] = mapped_column(ForeignKey("moderation_actions.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    author_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | upheld | denied
+    moderator_response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    moderation_action: Mapped["ModerationAction"] = relationship(back_populates="appeals")

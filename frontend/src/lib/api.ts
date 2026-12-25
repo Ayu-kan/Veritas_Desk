@@ -1,104 +1,156 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
-export type Stance = "SUPPORTS" | "REFUTES" | "NOT_ENOUGH_INFO";
-
-export interface Source {
-  id: number;
-  title: string;
-  url: string;
-  canonical_url: string;
-  domain: string;
-  provider: string;
-  source_type: string;
-  published_at: string | null;
-  authors: string[];
-  snippet: string;
-  content: string;
-  quality_score: number;
-  quality_reasons: string[];
-  created_at: string;
-}
-
-export interface Evidence {
-  id: number;
-  claim_id: number;
-  source_id: number;
-  stance: Stance;
-  excerpt: string;
-  vector_score: number;
-  keyword_score: number;
-  hybrid_score: number;
-  rerank_score: number;
-  citation_label: string;
-  source: Source;
-}
-
-export interface Comment {
-  id: number;
-  claim_id: number;
-  author_name: string;
-  body: string;
-  submitted_url: string | null;
-  stance: string;
-  created_at: string;
-}
-
-export interface Claim {
-  id: number;
-  report_id: number;
-  text: string;
-  verdict: string;
-  confidence: number;
-  rationale: string;
-  uncertainty_note: string | null;
-  evidence_items: Evidence[];
-  comments: Comment[];
-}
-
-export interface ResearchReport {
-  id: number;
-  query: string;
-  normalized_query: string;
-  sub_queries: string[];
-  summary: string;
-  overall_verdict: string;
-  confidence: number;
-  uncertainty_notes: string[];
-  contradiction_detected: boolean;
-  retry_count: number;
-  latency_ms: number;
-  estimated_cost_usd: number;
-  workflow_trace: Array<Record<string, unknown>>;
-  providers_used: string[];
-  is_saved: boolean;
-  created_at: string;
-  claims: Claim[];
-}
-
-export interface ReportSummary {
-  id: number;
-  query: string;
-  overall_verdict: string;
-  confidence: number;
-  contradiction_detected: boolean;
-  is_saved: boolean;
-  latency_ms: number;
-  created_at: string;
-}
-
-export interface HistoryItem {
-  id: number;
-  query: string;
-  report_id: number | null;
-  verdict: string;
-  created_at: string;
-}
-
 export interface User {
   id: number;
-  email: string;
   name: string;
   role: string;
+  email_verified: boolean;
+  created_at: string;
+}
+
+export interface VerificationCheck {
+  id: number;
+  source_name: string;
+  passed: boolean;
+  matched_fields: string[];
+  details: string;
+  evidence_url: string | null;
+  checked_at: string;
+}
+
+export interface ProofVote {
+  id: number;
+  paper_id: number;
+  author_name: string;
+  verdict: "confirm" | "dispute";
+  reason: string;
+  evidence_url: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface Review {
+  id: number;
+  paper_id: number;
+  author_name: string;
+  topic: string;
+  relevance: "relevant" | "not_relevant";
+  reason: string;
+  citation_url: string | null;
+  label: "citation_backed" | "opinion";
+  is_hidden: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CommentItem {
+  id: number;
+  paper_id: number;
+  author_name: string;
+  parent_id: number | null;
+  body: string;
+  is_hidden: boolean;
+  created_at: string;
+}
+
+export interface PaperSummary {
+  id: number;
+  identifier: string;
+  identifier_type: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  source_status: string;
+  last_checked_at: string;
+  relevant_count: number;
+  not_relevant_count: number;
+  review_count: number;
+}
+
+export interface PaperDetail {
+  id: number;
+  source_status_block: {
+    identifier: string;
+    identifier_type: string;
+    title: string;
+    authors: string[];
+    year: number | null;
+    venue: string | null;
+    publisher: string | null;
+    published_date: string | null;
+    cited_references_count: number | null;
+    cited_references: string[];
+    source_status: string;
+    source_status_reason: string;
+    google_scholar_url: string;
+    proof_url: string | null;
+    pdf_filename: string | null;
+    pdf_sha256: string | null;
+    last_checked_at: string;
+    disclaimer: string;
+    checks: VerificationCheck[];
+  };
+  community_votes_block: {
+    relevant_count: number;
+    not_relevant_count: number;
+    review_count: number;
+    disclaimer: string;
+  };
+  discussions_block: {
+    proof_confirm_count: number;
+    proof_dispute_count: number;
+    open_disputes: ProofVote[];
+    proof_votes: ProofVote[];
+    reviews: Review[];
+    comments: CommentItem[];
+  };
+}
+
+export interface RuleItem {
+  slug: string;
+  title: string;
+  text: string;
+}
+
+export interface RuleVersion {
+  id: number;
+  version: string;
+  published_at: string;
+  summary: string;
+  rules: Record<string, RuleItem[]>;
+}
+
+export interface AppealItem {
+  id: number;
+  action_id: number;
+  author_name: string;
+  reason: string;
+  status: string;
+  moderator_response: string | null;
+  created_at: string;
+}
+
+export interface ModerationActionItem {
+  id: number;
+  moderator_name: string;
+  target_type: string;
+  target_id: number;
+  action: string;
+  rule_slug: string;
+  reason: string;
+  created_at: string;
+  appeals: AppealItem[];
+}
+
+export interface ReportItem {
+  id: number;
+  target_type: string;
+  target_id: number;
+  rule_slug: string;
+  reason: string;
+  status: string;
+  created_at: string;
 }
 
 function authHeader(): Record<string, string> {
@@ -108,10 +160,11 @@ function authHeader(): Record<string, string> {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...authHeader(),
       ...(init?.headers || {}),
     },
@@ -119,37 +172,28 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `Request failed (${res.status})`);
+    let msg = text || `Request failed (${res.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.detail) msg = String(parsed.detail);
+    } catch {
+      // keep raw text
+    }
+    throw new Error(msg);
   }
   return res.json() as Promise<T>;
 }
 
 export const api = {
-  runResearch: (query: string, useLive = false) =>
-    apiFetch<ResearchReport>("/api/research", {
-      method: "POST",
-      body: JSON.stringify({ query, use_live: useLive }),
-    }),
-  listReports: (savedOnly = false) =>
-    apiFetch<ReportSummary[]>(`/api/reports?saved_only=${savedOnly}`),
-  getReport: (id: number | string) => apiFetch<ResearchReport>(`/api/reports/${id}`),
-  toggleSave: (id: number) => apiFetch<ReportSummary>(`/api/reports/${id}/save`, { method: "POST" }),
-  getSource: (id: number | string) => apiFetch<Source>(`/api/sources/${id}`),
-  getHistory: () => apiFetch<HistoryItem[]>("/api/history"),
-  addComment: (claimId: number, payload: { body: string; author_name: string; submitted_url?: string; stance: string }) =>
-    apiFetch<Comment>(`/api/claims/${claimId}/comments`, {
-      method: "POST",
-      body: JSON.stringify({
-        body: payload.body,
-        author_name: payload.author_name || "Anonymous",
-        submitted_url: payload.submitted_url || null,
-        stance: payload.stance,
-      }),
-    }),
   register: (email: string, name: string, password: string) =>
-    apiFetch<{ access_token: string; user: User }>("/api/auth/register", {
+    apiFetch<{ access_token: string; user: User; dev_verification_token?: string | null }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, name, password }),
+    }),
+  verifyEmail: (token: string) =>
+    apiFetch<User>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
     }),
   login: (email: string, password: string) =>
     apiFetch<{ access_token: string; user: User }>("/api/auth/login", {
@@ -157,9 +201,92 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   me: () => apiFetch<User>("/api/auth/me"),
-  exportUrl: (id: number, fmt: "markdown" | "json") => `${API_URL}/api/reports/${id}/export?fmt=${fmt}`,
+
+  verifyPaper: (query: string, useLive = false) =>
+    apiFetch<PaperDetail>("/api/papers/verify", {
+      method: "POST",
+      body: JSON.stringify({ query, use_live: useLive }),
+    }),
+  uploadPaper: (form: FormData) =>
+    apiFetch<PaperDetail>("/api/papers/upload", {
+      method: "POST",
+      body: form,
+    }),
+  recheckPaper: (id: number | string, useLive = false) =>
+    apiFetch<PaperDetail>(`/api/papers/${id}/recheck?use_live=${useLive}`, { method: "POST" }),
+  listPapers: (q = "") => apiFetch<PaperSummary[]>(`/api/papers?q=${encodeURIComponent(q)}`),
+  getPaper: (id: number | string) => apiFetch<PaperDetail>(`/api/papers/${id}`),
+
+  submitProofVote: (paperId: number, payload: { verdict: "confirm" | "dispute"; reason: string; evidence_url?: string }) =>
+    apiFetch<ProofVote>(`/api/papers/${paperId}/proof-votes`, {
+      method: "POST",
+      body: JSON.stringify({
+        verdict: payload.verdict,
+        reason: payload.reason,
+        evidence_url: payload.evidence_url || null,
+      }),
+    }),
+  submitReview: (
+    paperId: number,
+    payload: { topic: string; relevance: "relevant" | "not_relevant"; reason: string; citation_url?: string }
+  ) =>
+    apiFetch<Review>(`/api/papers/${paperId}/reviews`, {
+      method: "POST",
+      body: JSON.stringify({
+        topic: payload.topic,
+        relevance: payload.relevance,
+        reason: payload.reason,
+        citation_url: payload.citation_url || null,
+      }),
+    }),
+  submitComment: (paperId: number, body: string, parentId?: number | null) =>
+    apiFetch<CommentItem>(`/api/papers/${paperId}/comments`, {
+      method: "POST",
+      body: JSON.stringify({ body, parent_id: parentId ?? null }),
+    }),
+  submitReport: (payload: { target_type: string; target_id: number; rule_slug: string; reason: string }) =>
+    apiFetch<ReportItem>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listRules: () => apiFetch<RuleVersion[]>("/api/rules"),
+  getModerationLog: () => apiFetch<ModerationActionItem[]>("/api/moderation-log"),
+  submitAppeal: (actionId: number, reason: string) =>
+    apiFetch<AppealItem>("/api/appeals", {
+      method: "POST",
+      body: JSON.stringify({ action_id: actionId, reason }),
+    }),
+  getModeratorQueue: () =>
+    apiFetch<{ reports: ReportItem[]; disputes: ProofVote[]; appeals: AppealItem[] }>("/api/moderator/queue"),
+  takeModeratorAction: (payload: {
+    target_type: string;
+    target_id: number;
+    action: string;
+    rule_slug: string;
+    reason: string;
+  }) =>
+    apiFetch<ModerationActionItem>("/api/moderator/actions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  resolveAppeal: (id: number, status: "upheld" | "denied", moderatorResponse: string) =>
+    apiFetch<AppealItem>(`/api/moderator/appeals/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ status, moderator_response: moderatorResponse }),
+    }),
 };
 
-export function formatVerdict(verdict: string): string {
-  return verdict.replaceAll("_", " ");
+export function formatStatus(status: string): string {
+  const map: Record<string, string> = {
+    peer_reviewed: "Peer-reviewed",
+    preprint: "Preprint",
+    retracted: "Retracted",
+    corrected: "Corrected",
+    unverified: "Unverified",
+    not_found: "Not found",
+    citation_backed: "Citation-backed",
+    opinion: "Opinion",
+  };
+  return map[status] || status.replaceAll("_", " ");
 }
