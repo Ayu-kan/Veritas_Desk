@@ -156,7 +156,12 @@ class SourceStatusBlock(BaseModel):
     cited_references: list[str] = Field(default_factory=list)
     source_status: str
     source_status_reason: str
+    genuineness_verdict: str = ""
+    abstract: str | None = None
+    title_match_note: str | None = None
+    reading_instructions: list[str] = Field(default_factory=list)
     google_scholar_url: str
+    exact_google_scholar_url: str | None = None
     proof_url: str | None = None
     pdf_filename: str | None = None
     pdf_sha256: str | None = None
@@ -267,3 +272,13 @@ class ModerationActionOut(BaseModel):
 class AppealResolveRequest(BaseModel):
     status: Literal["upheld", "denied"]
     moderator_response: str = Field(min_length=5, max_length=2000)
+
+
+class RelatedPaperOut(BaseModel):
+    identifier: str
+    title: str
+    authors: list[str] = Field(default_factory=list)
+    year: int | None = None
+    venue: str | None = None
+    source_status: str
+    url: str

@@ -44,6 +44,8 @@ class VerifiedPaperResult:
     source_status: str
     source_status_reason: str
     google_scholar_url: str
+    abstract: str | None = None
+    title_match_note: str | None = None
     checks: list[CheckResult] = field(default_factory=list)
 
 
@@ -57,7 +59,7 @@ def detect_identifier(raw: str) -> tuple[str, str]:
         return m.group(1), "arxiv"
     if text.startswith(("http://", "https://")):
         return text, "url"
-    return text, "url"
+    return text, "title"
 
 
 def extract_identifier_from_pdf_bytes(data: bytes) -> tuple[str | None, str | None, str]:
@@ -71,8 +73,72 @@ def extract_identifier_from_pdf_bytes(data: bytes) -> tuple[str | None, str | No
     return None, None, sha
 
 
-def make_google_scholar_url(title_or_id: str) -> str:
-    return f"https://scholar.google.com/scholar?q={quote_plus(title_or_id[:200])}"
+def make_google_scholar_url(title_or_id: str, exact: bool = False) -> str:
+    q = f'"{title_or_id.strip()[:180]}"' if exact else title_or_id[:200]
+    return f"https://scholar.google.com/scholar?q={quote_plus(q)}"
+
+
+def _compute_title_match(raw_query: str, id_type: str, matched_title: str) -> str:
+    if id_type in {"doi", "arxiv"}:
+        return f"Exact {id_type.upper()} identifier lookup; check Google Scholar manually to verify citing versions."
+    if not matched_title or matched_title == raw_query:
+        return "No external title comparison available yet. Use the Google Scholar link to verify manually (Google Scholar has no official API)."
+    stop = {"the", "and", "for", "with", "that", "from", "into", "about", "this", "are", "was", "were"}
+    q_toks = {t for t in re.findall(r"[a-z0-9]{3,}", raw_query.lower()) if t not in stop}
+    t_toks = {t for t in re.findall(r"[a-z0-9]{3,}", matched_title.lower()) if t not in stop}
+    if not q_toks or not t_toks:
+        return "Could not score title overlap; verify manually on Google Scholar."
+    overlap = len(q_toks & t_toks) / len(q_toks)
+    pct = int(round(overlap * 100))
+    if overlap >= 0.7:
+        return f"Strong title match ({pct}% keyword overlap) with your search query."
+    if overlap >= 0.35:
+        return f"Partial title match ({pct}% keyword overlap). Double-check on Google Scholar if you expected a different paper."
+    return f"Weak title match ({pct}% keyword overlap). This may be a different paper — verify manually on Google Scholar."
+
+
+def genuineness_verdict(source_status: str) -> str:
+    mapping = {
+        "peer_reviewed": "Genuine peer-reviewed scholarly record found. (Record authenticity does not prove findings are correct.)",
+        "preprint": "Genuine preprint record found, not yet peer-reviewed on the preprint server itself.",
+        "corrected": "Genuine record found, but a correction or erratum has been published. Read the latest version.",
+        "retracted": "Warning: This paper is retracted. Do not cite it as valid evidence.",
+        "unverified": "Not yet verified against a scholarly database. Treat as unverified until proof passes Step 1.",
+        "not_found": "No matching scholarly record found. This does not confirm authenticity — check manually on Google Scholar.",
+    }
+    return mapping.get(source_status, "Status unknown; verify manually.")
+
+
+def build_reading_guide(source_status: str, identifier_type: str) -> list[str]:
+    steps: list[str] = []
+    if source_status == "retracted":
+        steps.append("1. Read the retraction notice first to understand which findings were invalidated and why.")
+    elif source_status == "corrected":
+        steps.append("1. Open the published correction or erratum alongside the paper so you read updated figures and text.")
+    elif source_status == "preprint":
+        steps.append("1. Keep in mind this is a preprint (not yet peer-reviewed); check if a newer peer-reviewed version exists on Google Scholar.")
+    elif source_status in {"unverified", "not_found"}:
+        steps.append("1. Confirm the author, publisher, and publication date independently on Google Scholar before relying on this document.")
+    else:
+        steps.append("1. Check the title, authors, venue, and publication year against the publisher page to confirm you have the exact version.")
+
+    steps.extend([
+        "2. Read the abstract/brief summary and conclusion to understand the main question and claimed finding.",
+        "3. Inspect the Methods section: sample size, controls, dataset quality, and stated limitations.",
+        "4. Check the Results and Figures directly — verify the numbers match what the abstract claims.",
+        "5. Review key cited references and look for follow-up or contradicting studies in Related papers and Google Scholar.",
+    ])
+    if identifier_type == "url":
+        steps.append("6. For news or blog articles, trace every factual claim back to its primary linked research paper.")
+    return steps
+
+
+def _reconstruct_openalex_abstract(inv: dict[str, list[int]] | None) -> str | None:
+    if not inv:
+        return None
+    pairs = sorted((pos, word) for word, positions in inv.items() for pos in positions)
+    text = re.sub(r"\s+", " ", " ".join(w for _, w in pairs)).strip()
+    return text[:1200] if text else None
 
 
 def _field_match_list(
@@ -112,6 +178,7 @@ OFFLINE_RECORDS: dict[str, dict[str, Any]] = {
         "published_date": "2020-09-16",
         "cited_references_count": 44,
         "cited_references": ["10.1109/MCSE.2011.37", "10.1038/nmeth.2837"],
+        "abstract": "NumPy provides foundational N-dimensional array structures and vectorized operations that underpin scientific computing, machine learning, and data analysis across Python.",
         "status": "peer_reviewed",
         "sources": {
             "crossref": "https://api.crossref.org/works/10.1038/s41586-020-2649-2",
@@ -129,6 +196,7 @@ OFFLINE_RECORDS: dict[str, dict[str, Any]] = {
         "published_date": "2017-06-12",
         "cited_references_count": 40,
         "cited_references": ["10.48550/arXiv.1409.0473", "10.48550/arXiv.1607.06450"],
+        "abstract": "Introduces the Transformer sequence transduction architecture based solely on self-attention mechanisms, replacing recurrence and convolutions for faster training and stronger translation quality.",
         "status": "preprint",
         "sources": {
             "arxiv": "https://arxiv.org/abs/1706.03762",
@@ -145,6 +213,7 @@ OFFLINE_RECORDS: dict[str, dict[str, Any]] = {
         "published_date": "1998-02-28",
         "cited_references_count": 12,
         "cited_references": [],
+        "abstract": "This 1998 case series of 12 children was formally retracted by The Lancet in 2010 due to falsified data, undisclosed conflicts of interest, and ethical violations; subsequent large-scale studies found no link between vaccines and autism.",
         "status": "retracted",
         "sources": {
             "crossref": "https://api.crossref.org/works/10.1016/s0140-6736(97)11096-0",
@@ -161,6 +230,7 @@ OFFLINE_RECORDS: dict[str, dict[str, Any]] = {
         "published_date": "2023-05-10",
         "cited_references_count": 21,
         "cited_references": ["10.1038/s41586-020-2649-2"],
+        "abstract": "Demonstrates reporting practices for reproducible studies, accompanied by a published erratum correcting Table 2 summary statistics.",
         "status": "corrected",
         "sources": {
             "crossref": "https://api.crossref.org/works/10.1000/corrected-example",
@@ -182,6 +252,9 @@ async def _check_crossref(
                 return CheckResult("crossref", False, [], "DOI not found in Crossref."), {}
             resp.raise_for_status()
             msg = resp.json()["message"]
+        elif id_type == "arxiv":
+            # Only accept an exact arXiv DataCite DOI match; loose text search returns unrelated papers.
+            return CheckResult("crossref", False, [], "Skipped loose Crossref text search for arXiv ID (checked via arXiv/OpenAlex/Semantic Scholar)."), {}
         else:
             resp = await client.get("https://api.crossref.org/works", params={"query": identifier, "rows": 1})
             resp.raise_for_status()
@@ -198,6 +271,8 @@ async def _check_crossref(
         publisher = msg.get("publisher")
         ref_count = msg.get("references-count")
         refs = [r.get("DOI") for r in (msg.get("reference") or [])[:10] if r.get("DOI")]
+        raw_abs = msg.get("abstract") or ""
+        abstract = re.sub(r"\s+", " ", BeautifulSoup(raw_abs, "html.parser").get_text(" ", strip=True))[:1200] if raw_abs else None
         updates = msg.get("update-to") or []
         relation = msg.get("relation") or {}
 
@@ -218,6 +293,7 @@ async def _check_crossref(
                 "publisher": publisher,
                 "cited_references_count": ref_count,
                 "cited_references": refs,
+                "abstract": abstract,
                 "status": status,
             },
         )
@@ -232,6 +308,13 @@ async def _check_openalex(client: httpx.AsyncClient, identifier: str, id_type: s
             resp = await client.get(f"https://api.openalex.org/works/https://doi.org/{identifier}")
             if resp.status_code == 404:
                 return CheckResult("openalex", False, [], "DOI not found in OpenAlex."), {}
+            resp.raise_for_status()
+            item = resp.json()
+        elif id_type == "arxiv":
+            bare = re.sub(r"v\d+$", "", identifier)
+            resp = await client.get(f"https://api.openalex.org/works/https://doi.org/10.48550/arXiv.{bare}")
+            if resp.status_code == 404:
+                return CheckResult("openalex", False, [], "arXiv DOI not found in OpenAlex."), {}
             resp.raise_for_status()
             item = resp.json()
         else:
@@ -262,6 +345,7 @@ async def _check_openalex(client: httpx.AsyncClient, identifier: str, id_type: s
                 "venue": venue,
                 "published_date": item.get("publication_date"),
                 "cited_references_count": item.get("referenced_works_count"),
+                "abstract": _reconstruct_openalex_abstract(item.get("abstract_inverted_index")),
                 "status": status,
             },
         )
@@ -321,9 +405,11 @@ async def _check_arxiv(client: httpx.AsyncClient, identifier: str, id_type: str)
         if entry is None:
             return CheckResult("arxiv", False, [], "No matching arXiv entry found."), {}
         title_el = entry.find("a:title", ns)
+        summary_el = entry.find("a:summary", ns)
         pub_el = entry.find("a:published", ns)
         id_el = entry.find("a:id", ns)
         title = re.sub(r"\s+", " ", (title_el.text or "")).strip() if title_el is not None else ""
+        abstract = re.sub(r"\s+", " ", (summary_el.text or "")).strip()[:1200] if summary_el is not None else None
         if not title:
             return CheckResult("arxiv", False, [], "Empty arXiv response."), {}
         authors = [
@@ -348,6 +434,7 @@ async def _check_arxiv(client: httpx.AsyncClient, identifier: str, id_type: str)
                 "venue": "arXiv",
                 "publisher": "arXiv",
                 "published_date": published_date,
+                "abstract": abstract,
                 "status": "preprint",
             },
         )
@@ -428,6 +515,7 @@ async def verify_paper(
     use_live: bool | None = None,
 ) -> VerifiedPaperResult:
     identifier, id_type = detect_identifier(raw_query)
+    orig_id_type = id_type
     live = settings.live_providers_enabled if use_live is None else use_live
     authors_in = expected_authors or []
 
@@ -440,12 +528,21 @@ async def verify_paper(
     if not live:
         rec = OFFLINE_RECORDS.get(key)
         if not rec:
+            q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", identifier.lower()) if t not in {"the", "and", "for", "with", "that", "from"}}
+            best_score = 0
             for k, candidate in OFFLINE_RECORDS.items():
+                hay = f"{candidate['title']} {candidate['venue']} {' '.join(candidate['authors'])}".lower()
                 if identifier.lower() in candidate["title"].lower():
+                    score = 100
+                else:
+                    score = sum(1 for tok in q_tokens if tok in hay)
+                if score > best_score:
+                    best_score = score
                     rec = candidate
                     identifier = k
                     id_type = "arxiv" if ARXIV_BARE_RE.match(k) else "doi"
-                    break
+            if best_score == 0:
+                rec = None
         if rec:
             matched = _field_match_list(
                 expected_title, authors_in, expected_year, expected_venue,
@@ -486,6 +583,8 @@ async def verify_paper(
                 source_status=rec["status"],
                 source_status_reason=f"Matched {sum(1 for c in checks if c.passed)} scholarly source(s). Status: {rec['status']}.",
                 google_scholar_url=make_google_scholar_url(rec["title"]),
+                abstract=rec.get("abstract"),
+                title_match_note=_compute_title_match(raw_query, orig_id_type, rec["title"]),
                 checks=checks,
             )
 
@@ -507,17 +606,31 @@ async def verify_paper(
             source_status="not_found",
             source_status_reason="No matching record found in offline fixtures. Enable live providers to query external APIs.",
             google_scholar_url=make_google_scholar_url(expected_title or identifier),
+            abstract=None,
+            title_match_note=_compute_title_match(raw_query, id_type, expected_title or identifier),
             checks=checks,
         )
 
-    # Live mode: check all scholarly sources and article metadata if URL.
+    # Live mode: check article metadata first when given a URL so news/article titles feed scholarly search.
     async with httpx.AsyncClient(timeout=settings.provider_timeout_seconds) as client:
-        cr_check, cr_meta = await _check_crossref(client, identifier, id_type)
+        lookup_term = identifier
+        lookup_type = id_type
+        if id_type == "url":
+            art_check, art_meta = await _check_article_metadata(client, identifier)
+            checks.append(art_check)
+            for k, v in art_meta.items():
+                if v and not meta.get(k):
+                    meta[k] = v
+            if art_meta.get("title"):
+                lookup_term = art_meta["title"]
+                lookup_type = "title"
+
+        cr_check, cr_meta = await _check_crossref(client, lookup_term, lookup_type)
         checks.append(cr_check)
         if cr_meta:
             meta.update(cr_meta)
 
-        oa_check, oa_meta = await _check_openalex(client, identifier, id_type)
+        oa_check, oa_meta = await _check_openalex(client, lookup_term, lookup_type)
         checks.append(oa_check)
         for k, v in oa_meta.items():
             if v and not meta.get(k):
@@ -525,21 +638,14 @@ async def verify_paper(
         if oa_meta.get("status") == "retracted":
             meta["status"] = "retracted"
 
-        checks.append(await _check_semantic_scholar(client, identifier, id_type))
+        checks.append(await _check_semantic_scholar(client, lookup_term, lookup_type))
 
-        ar_check, ar_meta = await _check_arxiv(client, identifier, id_type)
+        ar_check, ar_meta = await _check_arxiv(client, lookup_term, lookup_type)
         checks.append(ar_check)
         if ar_meta and not meta.get("title"):
             meta.update(ar_meta)
 
-        checks.append(await _check_pubmed(client, identifier))
-
-        if id_type == "url":
-            art_check, art_meta = await _check_article_metadata(client, identifier)
-            checks.append(art_check)
-            for k, v in art_meta.items():
-                if v and not meta.get(k):
-                    meta[k] = v
+        checks.append(await _check_pubmed(client, lookup_term))
 
     passed_count = sum(1 for c in checks if c.passed)
     if meta.get("status"):
@@ -568,5 +674,78 @@ async def verify_paper(
             else "No scholarly source matched the provided identifier or metadata."
         ),
         google_scholar_url=make_google_scholar_url(title),
+        abstract=meta.get("abstract"),
+        title_match_note=_compute_title_match(raw_query, id_type, title),
         checks=checks,
     )
+
+
+async def find_related_papers(
+    topic_query: str,
+    exclude_identifier: str | None = None,
+    limit: int = 5,
+    use_live: bool | None = None,
+) -> list[dict[str, Any]]:
+    """Return related scholarly papers on the same topic (via OpenAlex when live, offline fixtures otherwise)."""
+    live = settings.live_providers_enabled if use_live is None else use_live
+    excl = (exclude_identifier or "").lower().removeprefix("https://doi.org/")
+    clean_topic = re.sub(r"\s+", " ", topic_query.strip())
+    if not clean_topic:
+        return []
+
+    results: list[dict[str, Any]] = []
+    if live:
+        try:
+            async with httpx.AsyncClient(timeout=settings.provider_timeout_seconds) as client:
+                resp = await client.get(
+                    "https://api.openalex.org/works",
+                    params={"search": clean_topic[:180], "per-page": limit + 3},
+                )
+                resp.raise_for_status()
+                for item in resp.json().get("results", []):
+                    doi_url = item.get("doi") or ""
+                    ident = doi_url.removeprefix("https://doi.org/") or item.get("id") or ""
+                    if not ident or (excl and excl in ident.lower()):
+                        continue
+                    authors = [a.get("author", {}).get("display_name", "") for a in (item.get("authorships") or [])[:4]]
+                    venue = ((item.get("primary_location") or {}).get("source") or {}).get("display_name")
+                    status = "retracted" if item.get("is_retracted") else ("preprint" if item.get("type") == "preprint" else "peer_reviewed")
+                    results.append(
+                        {
+                            "identifier": ident,
+                            "title": item.get("title") or ident,
+                            "authors": [a for a in authors if a],
+                            "year": item.get("publication_year"),
+                            "venue": venue,
+                            "source_status": status,
+                            "url": doi_url or item.get("id") or make_google_scholar_url(item.get("title") or ident),
+                        }
+                    )
+                    if len(results) >= limit:
+                        break
+        except Exception as exc:
+            logger.warning("Related papers lookup failed: %s", exc)
+
+    if not results:
+        q_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", clean_topic.lower()) if t not in {"the", "and", "for", "with", "that", "from"}}
+        scored: list[tuple[int, str, dict[str, Any]]] = []
+        for k, rec in OFFLINE_RECORDS.items():
+            if excl and excl == k.lower():
+                continue
+            hay = f"{rec['title']} {rec['venue']}".lower()
+            hits = sum(1 for tok in q_tokens if tok in hay)
+            scored.append((hits, k, rec))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        for _, k, rec in scored[:limit]:
+            results.append(
+                {
+                    "identifier": k,
+                    "title": rec["title"],
+                    "authors": rec["authors"][:4],
+                    "year": rec["year"],
+                    "venue": rec["venue"],
+                    "source_status": rec["status"],
+                    "url": next(iter(rec["sources"].values()), make_google_scholar_url(rec["title"])),
+                }
+            )
+    return results

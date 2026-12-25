@@ -53,6 +53,8 @@ class Paper(Base):
         String(32), default="unverified", nullable=False
     )  # peer_reviewed | preprint | retracted | corrected | unverified | not_found
     source_status_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title_match_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     google_scholar_url: Mapped[str] = mapped_column(String(1024), nullable=False)
     proof_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     pdf_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)

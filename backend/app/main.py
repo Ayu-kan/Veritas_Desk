@@ -42,6 +42,7 @@ from app.schemas import (
     ProofVoteCreate,
     ProofVoteOut,
     RegisterRequest,
+    RelatedPaperOut,
     ReportCreate,
     ReportOut,
     ReviewCreate,
@@ -63,8 +64,11 @@ from app.security import (
 )
 from app.services.rules_seed import seed_rules_if_empty
 from app.services.verify import (
+    build_reading_guide,
     detect_identifier,
     extract_identifier_from_pdf_bytes,
+    find_related_papers,
+    genuineness_verdict,
     make_google_scholar_url,
     verify_paper,
 )
@@ -171,7 +175,12 @@ def _build_paper_detail(db: Session, paper_id: int) -> PaperDetailOut:
             cited_references=paper.cited_references,
             source_status=paper.source_status,
             source_status_reason=paper.source_status_reason,
+            genuineness_verdict=genuineness_verdict(paper.source_status),
+            abstract=paper.abstract,
+            title_match_note=paper.title_match_note,
+            reading_instructions=build_reading_guide(paper.source_status, paper.identifier_type),
             google_scholar_url=paper.google_scholar_url,
+            exact_google_scholar_url=make_google_scholar_url(paper.title, exact=True),
             proof_url=paper.proof_url,
             pdf_filename=paper.pdf_filename,
             pdf_sha256=paper.pdf_sha256,
@@ -226,6 +235,8 @@ def _persist_verified_result(
             cited_references=result.cited_references,
             source_status=status_val,
             source_status_reason=reason_val,
+            abstract=result.abstract,
+            title_match_note=result.title_match_note,
             google_scholar_url=result.google_scholar_url,
             proof_url=proof_url,
             pdf_filename=pdf_filename,
@@ -246,6 +257,9 @@ def _persist_verified_result(
         paper.cited_references = result.cited_references or paper.cited_references
         paper.source_status = status_val
         paper.source_status_reason = reason_val
+        if result.abstract:
+            paper.abstract = result.abstract
+        paper.title_match_note = result.title_match_note
         paper.google_scholar_url = result.google_scholar_url
         if proof_url and not paper.proof_url:
             paper.proof_url = proof_url
@@ -465,6 +479,21 @@ def list_papers(
 @app.get("/api/papers/{paper_id}", response_model=PaperDetailOut)
 def get_paper(paper_id: int, db: Session = Depends(get_db)) -> PaperDetailOut:
     return _build_paper_detail(db, paper_id)
+
+
+@app.get("/api/papers/{paper_id}/related", response_model=list[RelatedPaperOut])
+async def get_related_papers(
+    paper_id: int,
+    use_live: bool | None = Query(default=None),
+    limit: int = Query(default=5, ge=1, le=10),
+    db: Session = Depends(get_db),
+) -> list[RelatedPaperOut]:
+    paper = db.query(Paper).filter(Paper.id == paper_id).first()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Paper not found")
+    topic = paper.title if paper.title and not paper.title.startswith("http") else paper.identifier
+    items = await find_related_papers(topic, exclude_identifier=paper.identifier, limit=limit, use_live=use_live)
+    return [RelatedPaperOut(**item) for item in items]
 
 
 @app.post("/api/papers/{paper_id}/proof-votes", response_model=ProofVoteOut, status_code=status.HTTP_201_CREATED)

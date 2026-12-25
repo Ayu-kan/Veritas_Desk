@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { ExternalLink, Flag, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, formatStatus, PaperDetail } from "@/lib/api";
+import { api, formatStatus, PaperDetail, RelatedPaper } from "@/lib/api";
 
 export default function PaperDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const [paper, setPaper] = useState<PaperDetail | null>(null);
+  const [related, setRelated] = useState<RelatedPaper[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rechecking, setRechecking] = useState(false);
@@ -33,10 +35,21 @@ export default function PaperDetailPage() {
     try {
       const data = await api.getPaper(params.id);
       setPaper(data);
+      api.getRelatedPapers(params.id).then(setRelated).catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load paper.");
     }
   }, [params?.id]);
+
+  async function verifyRelated(identifier: string) {
+    setError(null);
+    try {
+      const detail = await api.verifyPaper(identifier);
+      router.push(`/papers/${detail.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not verify related paper.");
+    }
+  }
 
   useEffect(() => {
     load();
@@ -156,7 +169,7 @@ export default function PaperDetailPage() {
               <span>Last checked: {new Date(src.last_checked_at).toLocaleString()}</span>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="btn btn-sm" onClick={handleRecheck} disabled={rechecking}>
               <RefreshCw size={14} strokeWidth={1.75} />
               {rechecking ? "Checking..." : "Re-check"}
@@ -164,10 +177,33 @@ export default function PaperDetailPage() {
             <a className="btn btn-sm" href={src.google_scholar_url} target="_blank" rel="noreferrer">
               Google Scholar <ExternalLink size={13} strokeWidth={1.75} />
             </a>
+            {src.exact_google_scholar_url && (
+              <a className="btn btn-sm" href={src.exact_google_scholar_url} target="_blank" rel="noreferrer">
+                Exact Title on Scholar <ExternalLink size={13} strokeWidth={1.75} />
+              </a>
+            )}
           </div>
         </div>
 
+        <div className={src.source_status === "retracted" ? "error-box" : "info-box"}>
+          <strong>Genuine research paper?</strong> {src.genuineness_verdict || formatStatus(src.source_status)}
+        </div>
+
         <div className="callout">{src.disclaimer}</div>
+
+        {src.abstract && (
+          <div style={{ borderLeft: "3px solid var(--accent)", paddingLeft: 14 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>What is in this paper (brief summary)</div>
+            <p style={{ margin: 0, fontSize: 14, color: "#2d2c28" }}>{src.abstract}</p>
+          </div>
+        )}
+
+        {src.title_match_note && (
+          <div style={{ fontSize: 13, padding: "10px 12px", background: "#f8f7f4", border: "1px solid var(--border)", borderRadius: 6 }}>
+            <strong>Title relevance check:</strong> {src.title_match_note}{" "}
+            <span className="muted">(Google Scholar has no official API, so automated scraping is not used — click &ldquo;Exact Title on Scholar&rdquo; above to confirm manually.)</span>
+          </div>
+        )}
 
         <div className="grid-2" style={{ fontSize: 14 }}>
           <div style={{ display: "grid", gap: 4 }}>
@@ -219,6 +255,17 @@ export default function PaperDetailPage() {
             </tbody>
           </table>
         </div>
+
+        {src.reading_instructions && src.reading_instructions.length > 0 && (
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <h3 style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>How to read this document</h3>
+            <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 4, fontSize: 14, color: "#2d2c28" }}>
+              {src.reading_instructions.map((step, i) => (
+                <li key={i} style={{ listStyle: "none", marginLeft: -18 }}>{step}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {/* SECTION 2: COMMUNITY RELEVANCE VOTES (SEPARATE BLOCK) */}
@@ -395,6 +442,55 @@ export default function PaperDetailPage() {
             <button type="submit" className="btn btn-sm btn-primary">Post</button>
           </form>
         </div>
+      </section>
+
+      {/* RELATED PAPERS ON SAME TOPIC */}
+      <section className="card" style={{ display: "grid", gap: 12 }}>
+        <div>
+          <div className="section-label">Related papers on the same topic</div>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Discovered by topic match from scholarly records so you can cross-check related work.
+          </p>
+        </div>
+        {related.length === 0 ? (
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>No related papers found.</p>
+        ) : (
+          <div style={{ display: "grid", gap: 10 }}>
+            {related.map((item) => (
+              <div
+                key={item.identifier}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: "10px 12px",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ minWidth: 220, flex: 1 }}>
+                  <div style={{ fontWeight: 500, fontSize: 14 }}>{item.title}</div>
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    {item.authors.join(", ") || "Unknown authors"}
+                    {item.year ? ` · ${item.year}` : ""}
+                    {item.venue ? ` · ${item.venue}` : ""}
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className={`badge badge-${item.source_status}`}>{formatStatus(item.source_status)}</span>
+                  <button className="btn btn-sm" onClick={() => verifyRelated(item.identifier)}>
+                    Verify
+                  </button>
+                  <a className="btn btn-sm" href={item.url} target="_blank" rel="noreferrer">
+                    <ExternalLink size={12} strokeWidth={1.75} />
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

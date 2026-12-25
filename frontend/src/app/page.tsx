@@ -7,8 +7,9 @@ import { useEffect, useState } from "react";
 import { api, formatStatus, PaperSummary } from "@/lib/api";
 
 const EXAMPLES = [
-  { label: "Peer-reviewed DOI (NumPy)", value: "10.1038/s41586-020-2649-2" },
-  { label: "arXiv Preprint (Attention)", value: "1706.03762" },
+  { label: "By title: Attention Is All You Need", value: "Attention Is All You Need" },
+  { label: "By partial name: NumPy array", value: "NumPy array programming" },
+  { label: "DOI: 10.1038/s41586-020-2649-2", value: "10.1038/s41586-020-2649-2" },
   { label: "Retracted DOI (Lancet 1998)", value: "10.1016/s0140-6736(97)11096-0" },
 ];
 
@@ -45,7 +46,7 @@ export default function HomePage() {
           Verify research papers and articles.
         </h1>
         <p className="muted" style={{ margin: "0 0 20px", fontSize: 16 }}>
-          Paste a DOI, arXiv ID, or URL to check Crossref, OpenAlex, Semantic Scholar, arXiv, and PubMed. Source status and community opinion are always shown separately.
+          Enter a DOI, arXiv ID, paper title (or related name), or a paper/news URL. We verify matching records and show related papers on the same topic.
         </p>
 
         <form
@@ -58,7 +59,7 @@ export default function HomePage() {
           <input
             className="input"
             style={{ fontSize: 15, padding: "12px 14px" }}
-            placeholder="DOI (10.1038/...), arXiv ID (1706.03762), or article URL"
+            placeholder="Paper title, related keywords, DOI, arXiv ID, or paper/news URL"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             required

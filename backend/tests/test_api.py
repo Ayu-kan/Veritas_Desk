@@ -52,9 +52,30 @@ def test_identifier_detection_and_pdf_extract() -> None:
     assert detect_identifier("https://doi.org/10.1038/s41586-020-2649-2") == ("10.1038/s41586-020-2649-2", "doi")
     assert detect_identifier("https://arxiv.org/abs/1706.03762") == ("1706.03762", "arxiv")
     assert detect_identifier("1706.03762") == ("1706.03762", "arxiv")
+    assert detect_identifier("Attention Is All You Need") == ("Attention Is All You Need", "title")
     eid, etype, sha = extract_identifier_from_pdf_bytes(b"%PDF-1.4\nDOI: 10.1038/s41586-020-2649-2\n")
     assert (eid, etype) == ("10.1038/s41586-020-2649-2", "doi")
     assert len(sha) == 64
+
+
+def test_verify_by_partial_name_and_related_papers() -> None:
+    with TestClient(app) as client:
+        res = client.post("/api/papers/verify", json={"query": "NumPy array programming", "use_live": False})
+        assert res.status_code == 201
+        src = res.json()["source_status_block"]
+        paper_id = res.json()["id"]
+        assert src["title"] == "Array programming with NumPy"
+        assert src["abstract"] and "NumPy" in src["abstract"]
+        assert "Genuine peer-reviewed" in src["genuineness_verdict"]
+        assert src["title_match_note"] and "Strong title match" in src["title_match_note"]
+        assert len(src["reading_instructions"]) >= 5
+        assert src["exact_google_scholar_url"] and "scholar.google.com" in src["exact_google_scholar_url"]
+
+        rel = client.get(f"/api/papers/{paper_id}/related?use_live=false")
+        assert rel.status_code == 200
+        items = rel.json()
+        assert len(items) >= 1
+        assert all(i["identifier"] != "10.1038/s41586-020-2649-2" for i in items)
 
 
 def test_step1_verify_three_separate_blocks_and_statuses() -> None:

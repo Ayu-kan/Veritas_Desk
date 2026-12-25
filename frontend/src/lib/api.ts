@@ -83,7 +83,12 @@ export interface PaperDetail {
     cited_references: string[];
     source_status: string;
     source_status_reason: string;
+    genuineness_verdict: string;
+    abstract: string | null;
+    title_match_note: string | null;
+    reading_instructions: string[];
     google_scholar_url: string;
+    exact_google_scholar_url: string | null;
     proof_url: string | null;
     pdf_filename: string | null;
     pdf_sha256: string | null;
@@ -153,6 +158,16 @@ export interface ReportItem {
   created_at: string;
 }
 
+export interface RelatedPaper {
+  identifier: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string | null;
+  source_status: string;
+  url: string;
+}
+
 function authHeader(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const token = window.localStorage.getItem("veritas_token");
@@ -216,6 +231,8 @@ export const api = {
     apiFetch<PaperDetail>(`/api/papers/${id}/recheck?use_live=${useLive}`, { method: "POST" }),
   listPapers: (q = "") => apiFetch<PaperSummary[]>(`/api/papers?q=${encodeURIComponent(q)}`),
   getPaper: (id: number | string) => apiFetch<PaperDetail>(`/api/papers/${id}`),
+  getRelatedPapers: (id: number | string, useLive?: boolean) =>
+    apiFetch<RelatedPaper[]>(`/api/papers/${id}/related${useLive !== undefined ? `?use_live=${useLive}` : ""}`),
 
   submitProofVote: (paperId: number, payload: { verdict: "confirm" | "dispute"; reason: string; evidence_url?: string }) =>
     apiFetch<ProofVote>(`/api/papers/${paperId}/proof-votes`, {
