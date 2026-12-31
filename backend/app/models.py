@@ -28,10 +28,106 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    role: Mapped[str] = mapped_column(String(32), default="user", nullable=False)  # user | moderator
+    role: Mapped[str] = mapped_column(String(32), default="user", nullable=False)  # user | moderator | admin
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    verification_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    verification_token: Mapped[str | None] = mapped_column(String(128), nullable=True)  # stores SHA-256 hash
+    verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accepted_rules_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    two_fa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    two_fa_method: Mapped[str | None] = mapped_column(String(16), nullable=True)  # totp | email
+    totp_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    totp_last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alert_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    posting_frozen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    suspended_permanently: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    device_id: Mapped[str] = mapped_column(String(128), default="default", nullable=False)
+    device_label: Mapped[str] = mapped_column(String(200), default="Unknown device", nullable=False)
+    ip_address: Mapped[str] = mapped_column(String(64), default="unknown", nullable=False)
+    is_revoked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RecoveryCode(Base):
+    __tablename__ = "recovery_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EmailOtp(Base):
+    __tablename__ = "email_otps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(32), default="login", nullable=False)  # login | setup | sensitive
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class BannedEmail(Base):
+    __tablename__ = "banned_emails"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    email_fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="Permanent suspension after three confirmed alerts.", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    moderator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    target_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    alert_number: Mapped[int] = mapped_column(Integer, nullable=False)  # 1 | 2 | 3
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)  # active | appealed | overturned | final
+    appeal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    appeal_moderator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    appeal_response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    appeal_deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, default="", nullable=False)  # never stores passwords/codes/tokens
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
@@ -40,7 +136,7 @@ class Paper(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     identifier: Mapped[str] = mapped_column(String(512), unique=True, index=True, nullable=False)
-    identifier_type: Mapped[str] = mapped_column(String(16), nullable=False)  # doi | arxiv | url | pdf
+    identifier_type: Mapped[str] = mapped_column(String(16), nullable=False)  # doi | arxiv | url | pdf | title
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     authors: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -49,9 +145,7 @@ class Paper(Base):
     published_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     cited_references_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cited_references: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
-    source_status: Mapped[str] = mapped_column(
-        String(32), default="unverified", nullable=False
-    )  # peer_reviewed | preprint | retracted | corrected | unverified | not_found
+    source_status: Mapped[str] = mapped_column(String(32), default="unverified", nullable=False)
     source_status_reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
     abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
     title_match_note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -96,10 +190,10 @@ class ProofVote(Base):
     paper_id: Mapped[int] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     author_name: Mapped[str] = mapped_column(String(120), nullable=False)
-    verdict: Mapped[str] = mapped_column(String(16), nullable=False)  # confirm | dispute
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     evidence_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | resolved
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     paper: Mapped["Paper"] = relationship(back_populates="proof_votes")
@@ -114,10 +208,10 @@ class Review(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     author_name: Mapped[str] = mapped_column(String(120), nullable=False)
     topic: Mapped[str] = mapped_column(String(200), nullable=False)
-    relevance: Mapped[str] = mapped_column(String(24), nullable=False)  # relevant | not_relevant
+    relevance: Mapped[str] = mapped_column(String(24), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
     citation_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    label: Mapped[str] = mapped_column(String(24), default="opinion", nullable=False)  # citation_backed | opinion
+    label: Mapped[str] = mapped_column(String(24), default="opinion", nullable=False)
     is_hidden: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
@@ -144,12 +238,12 @@ class Report(Base):
     __tablename__ = "reports"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    target_type: Mapped[str] = mapped_column(String(24), nullable=False)  # paper | review | comment | proof_vote
+    target_type: Mapped[str] = mapped_column(String(24), nullable=False)
     target_id: Mapped[int] = mapped_column(Integer, nullable=False)
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     rule_slug: Mapped[str] = mapped_column(String(64), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | resolved | dismissed
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
 
@@ -188,7 +282,7 @@ class Appeal(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     author_name: Mapped[str] = mapped_column(String(120), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)  # open | upheld | denied
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False)
     moderator_response: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 

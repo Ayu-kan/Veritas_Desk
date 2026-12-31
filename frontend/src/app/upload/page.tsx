@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 export default function UploadPage() {
@@ -13,9 +13,13 @@ export default function UploadPage() {
   const [year, setYear] = useState("");
   const [venue, setVenue] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [useLive, setUseLive] = useState(false);
+  const [useLive, setUseLive] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.health().then((h) => setUseLive(h.live_providers_enabled)).catch(() => {});
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

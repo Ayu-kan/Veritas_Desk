@@ -60,7 +60,7 @@ export default function PaperDetailPage() {
     setRechecking(true);
     setError(null);
     try {
-      const updated = await api.recheckPaper(paper.id, false);
+      const updated = await api.recheckPaper(paper.id);
       setPaper(updated);
       setNotice("Source checks re-run and last-checked timestamp updated.");
     } catch (err) {
@@ -185,7 +185,7 @@ export default function PaperDetailPage() {
           </div>
         </div>
 
-        <div className={src.source_status === "retracted" ? "error-box" : "info-box"}>
+        <div className={src.source_status === "retracted" || src.source_status === "not_found" ? "error-box" : "info-box"}>
           <strong>Genuine research paper?</strong> {src.genuineness_verdict || formatStatus(src.source_status)}
         </div>
 
@@ -205,20 +205,28 @@ export default function PaperDetailPage() {
           </div>
         )}
 
-        <div className="grid-2" style={{ fontSize: 14 }}>
-          <div style={{ display: "grid", gap: 4 }}>
-            <div><strong>Authors:</strong> {src.authors.length ? src.authors.join(", ") : "Unknown"}</div>
-            <div><strong>Year / Date:</strong> {src.published_date || src.year || "Unknown"}</div>
-            <div><strong>Venue:</strong> {src.venue || "Not reported"}</div>
-            <div><strong>Publisher:</strong> {src.publisher || "Not reported"}</div>
+        {src.source_status !== "not_found" && src.source_status !== "unverified" ? (
+          <div className="grid-2" style={{ fontSize: 14 }}>
+            <div style={{ display: "grid", gap: 4 }}>
+              <div><strong>Authors:</strong> {src.authors.length ? src.authors.join(", ") : "Unknown"}</div>
+              <div><strong>Year / Date:</strong> {src.published_date || src.year || "Unknown"}</div>
+              <div><strong>Venue:</strong> {src.venue || "Not reported"}</div>
+              <div><strong>Publisher:</strong> {src.publisher || "Not reported"}</div>
+            </div>
+            <div style={{ display: "grid", gap: 4 }}>
+              <div><strong>Cited references:</strong> {src.cited_references_count ?? "Not reported"}</div>
+              <div><strong>Proof link:</strong> {src.proof_url ? <a href={src.proof_url} target="_blank" rel="noreferrer">{src.proof_url}</a> : "Direct identifier lookup"}</div>
+              {src.pdf_filename && <div><strong>Uploaded PDF:</strong> {src.pdf_filename} (SHA-256: <code>{src.pdf_sha256?.slice(0, 12)}…</code>)</div>}
+              <div><strong>Why this status:</strong> {src.source_status_reason}</div>
+            </div>
           </div>
-          <div style={{ display: "grid", gap: 4 }}>
-            <div><strong>Cited references:</strong> {src.cited_references_count ?? "Not reported"}</div>
-            <div><strong>Proof link:</strong> {src.proof_url ? <a href={src.proof_url} target="_blank" rel="noreferrer">{src.proof_url}</a> : "Direct identifier lookup"}</div>
+        ) : (
+          <div style={{ display: "grid", gap: 4, fontSize: 14 }}>
+            {src.proof_url && <div><strong>Proof link:</strong> <a href={src.proof_url} target="_blank" rel="noreferrer">{src.proof_url}</a></div>}
             {src.pdf_filename && <div><strong>Uploaded PDF:</strong> {src.pdf_filename} (SHA-256: <code>{src.pdf_sha256?.slice(0, 12)}…</code>)</div>}
             <div><strong>Why this status:</strong> {src.source_status_reason}</div>
           </div>
-        </div>
+        )}
 
         <div>
           <h3 style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>Checks run (transparency log)</h3>

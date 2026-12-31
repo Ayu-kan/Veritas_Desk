@@ -16,16 +16,67 @@ class HealthResponse(BaseModel):
 class RegisterRequest(BaseModel):
     email: str = Field(min_length=5, max_length=255)
     name: str = Field(min_length=1, max_length=120)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=12, max_length=128)
+    accepted_rules: bool = False
+    turnstile_token: str | None = None
+
+
+class RegisterResponse(BaseModel):
+    message: str
+    dev_verification_token: str | None = None
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+    otp_code: str | None = None
+    recovery_code: str | None = None
+    device_id: str | None = None
+    device_label: str | None = None
+    turnstile_token: str | None = None
 
 
 class VerifyEmailRequest(BaseModel):
     token: str = Field(min_length=8)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    turnstile_token: str | None = None
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=8)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class TwoFactorSetupResponse(BaseModel):
+    method: str
+    secret: str | None = None
+    otpauth_uri: str | None = None
+    dev_email_code: str | None = None
+
+
+class TwoFactorConfirmRequest(BaseModel):
+    method: Literal["totp", "email"]
+    code: str = Field(min_length=6, max_length=8)
+
+
+class TwoFactorConfirmResponse(BaseModel):
+    enabled: bool
+    method: str
+    recovery_codes: list[str]
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=12, max_length=128)
+    otp_code: str
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str
+    otp_code: str
 
 
 class UserOut(BaseModel):
@@ -35,15 +86,73 @@ class UserOut(BaseModel):
     name: str
     role: str
     email_verified: bool
+    two_fa_enabled: bool
+    two_fa_method: str | None = None
+    alert_count: int
+    posting_frozen: bool
+    suspended_permanently: bool
     created_at: datetime
 
 
 class AuthResponse(BaseModel):
-    access_token: str
+    status: Literal["authenticated", "2fa_required", "2fa_setup_required", "bot_check_required"] = "authenticated"
+    message: str = "Signed in."
+    access_token: str | None = None
     token_type: str = "bearer"
-    user: UserOut
-    # Returned only in non-production environments so local dev can verify without SMTP.
-    dev_verification_token: str | None = None
+    user: UserOut | None = None
+    dev_email_otp: str | None = None
+
+
+class SessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    device_id: str
+    device_label: str
+    ip_address: str
+    created_at: datetime
+    last_active_at: datetime
+    expires_at: datetime
+
+
+class AlertCreate(BaseModel):
+    user_id: int
+    target_type: Literal["paper", "review", "comment", "proof_vote"]
+    target_id: int
+    reason: str = Field(min_length=5, max_length=2000)
+    evidence_url: HttpUrl
+
+
+class AlertAppealRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=2000)
+
+
+class AlertResolveRequest(BaseModel):
+    decision: Literal["overturned", "final"]
+    response: str = Field(min_length=5, max_length=2000)
+
+
+class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    moderator_id: int
+    target_type: str
+    target_id: int
+    alert_number: int
+    reason: str
+    evidence_url: str
+    status: str
+    appeal_reason: str | None = None
+    appeal_moderator_id: int | None = None
+    appeal_response: str | None = None
+    appeal_deadline: datetime
+    created_at: datetime
+
+
+class RoleUpdateRequest(BaseModel):
+    role: Literal["user", "moderator", "admin"]
 
 
 class VerifyPaperRequest(BaseModel):

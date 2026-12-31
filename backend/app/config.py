@@ -43,6 +43,11 @@ class Settings:
     live_providers_enabled: bool = os.getenv("LIVE_PROVIDERS_ENABLED", "false").lower() == "true"
     provider_timeout_seconds: float = float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "8.0"))
     rate_limit_per_minute: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "30"))
+    turnstile_secret_key: str = os.getenv("TURNSTILE_SECRET_KEY", "")
+    session_idle_minutes: int = int(os.getenv("SESSION_IDLE_MINUTES", "30"))
+    session_max_days: int = int(os.getenv("SESSION_MAX_DAYS", "7"))
+    cookie_secure: bool = os.getenv("COOKIE_SECURE", "false").lower() == "true" or os.getenv("ENVIRONMENT", "development") == "production"
+    new_account_daily_limit: int = int(os.getenv("NEW_ACCOUNT_DAILY_LIMIT", "5"))
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
 

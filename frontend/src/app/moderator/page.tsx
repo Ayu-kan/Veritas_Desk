@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, AppealItem, ProofVote, ReportItem } from "@/lib/api";
+import { AlertInfo, api, AppealItem, ProofVote, ReportItem } from "@/lib/api";
 
 export default function ModeratorPage() {
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [disputes, setDisputes] = useState<ProofVote[]>([]);
   const [appeals, setAppeals] = useState<AppealItem[]>([]);
+  const [alertAppeals, setAlertAppeals] = useState<AlertInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -16,8 +17,9 @@ export default function ModeratorPage() {
       setReports(q.reports);
       setDisputes(q.disputes);
       setAppeals(q.appeals);
+      setAlertAppeals(q.alert_appeals || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Moderator access required.");
+      setError(err instanceof Error ? err.message : "Moderator access (with TOTP 2FA) required.");
     }
   }
 
@@ -42,12 +44,25 @@ export default function ModeratorPage() {
     await load();
   }
 
+  async function resolveAlert(alertId: number, decision: "overturned" | "final") {
+    const resp = window.prompt("Written decision (logged publicly; must be a different moderator):");
+    if (!resp || resp.trim().length < 5) return;
+    setError(null);
+    try {
+      await api.resolveAlertAppeal(alertId, decision, resp);
+      setNotice(`Alert appeal marked ${decision}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resolve alert appeal.");
+    }
+  }
+
   return (
     <div style={{ display: "grid", gap: 24 }}>
       <div>
         <h1 className="serif" style={{ margin: "0 0 6px", fontSize: 30 }}>Moderator queue</h1>
         <p className="muted" style={{ margin: 0, fontSize: 15 }}>
-          All actions must follow the published rules and are logged publicly.
+          All actions must follow the published rules and are logged publicly. Moderator accounts require TOTP 2FA.
         </p>
       </div>
 
@@ -94,6 +109,22 @@ export default function ModeratorPage() {
             <div style={{ display: "flex", gap: 6 }}>
               <button className="btn btn-sm" onClick={() => resolve(a.id, "upheld")}>Uphold</button>
               <button className="btn btn-sm" onClick={() => resolve(a.id, "denied")}>Deny</button>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="card" style={{ display: "grid", gap: 10 }}>
+        <h2 className="serif" style={{ margin: 0, fontSize: 19 }}>Open alert appeals ({alertAppeals.length})</h2>
+        {alertAppeals.length === 0 ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>No open alert appeals.</p> : alertAppeals.map((a) => (
+          <div key={a.id} style={{ borderTop: "1px solid var(--border)", paddingTop: 10, display: "flex", justifyContent: "space-between", gap: 12 }}>
+            <div style={{ fontSize: 14 }}>
+              <strong>Alert #{a.alert_number}</strong> (user #{a.user_id}) — issued by mod #{a.moderator_id}
+              <div>{a.appeal_reason || a.reason}</div>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button className="btn btn-sm" onClick={() => resolveAlert(a.id, "overturned")}>Overturn</button>
+              <button className="btn btn-sm" onClick={() => resolveAlert(a.id, "final")}>Reject (final)</button>
             </div>
           </div>
         ))}

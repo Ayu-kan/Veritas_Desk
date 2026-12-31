@@ -1,10 +1,51 @@
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Same-origin relative URLs route through the Next.js /api rewrite to the backend, avoiding CORS and IPv6 localhost mismatches.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
 export interface User {
   id: number;
   name: string;
   role: string;
   email_verified: boolean;
+  two_fa_enabled: boolean;
+  two_fa_method: string | null;
+  alert_count: number;
+  posting_frozen: boolean;
+  suspended_permanently: boolean;
+  created_at: string;
+}
+
+export interface AuthResult {
+  status: "authenticated" | "2fa_required" | "2fa_setup_required" | "bot_check_required";
+  message: string;
+  access_token?: string | null;
+  user?: User | null;
+  dev_email_otp?: string | null;
+}
+
+export interface SessionInfo {
+  id: number;
+  device_id: string;
+  device_label: string;
+  ip_address: string;
+  created_at: string;
+  last_active_at: string;
+  expires_at: string;
+}
+
+export interface AlertInfo {
+  id: number;
+  user_id: number;
+  moderator_id: number;
+  target_type: string;
+  target_id: number;
+  alert_number: number;
+  reason: string;
+  evidence_url: string;
+  status: string;
+  appeal_reason: string | null;
+  appeal_moderator_id: number | null;
+  appeal_response: string | null;
+  appeal_deadline: string;
   created_at: string;
 }
 
@@ -168,6 +209,16 @@ export interface RelatedPaper {
   url: string;
 }
 
+function getDeviceId(): string {
+  if (typeof window === "undefined") return "server";
+  let id = window.localStorage.getItem("veritas_device_id");
+  if (!id) {
+    id = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+    window.localStorage.setItem("veritas_device_id", id);
+  }
+  return id;
+}
+
 function authHeader(): Record<string, string> {
   if (typeof window === "undefined") return {};
   const token = window.localStorage.getItem("veritas_token");
@@ -178,8 +229,10 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       ...(isFormData ? {} : { "Content-Type": "application/json" }),
+      "X-Device-Id": getDeviceId(),
       ...authHeader(),
       ...(init?.headers || {}),
     },
@@ -200,35 +253,77 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  register: (email: string, name: string, password: string) =>
-    apiFetch<{ access_token: string; user: User; dev_verification_token?: string | null }>("/api/auth/register", {
+  health: () =>
+    apiFetch<{ status: string; service: string; database: string; live_providers_enabled: boolean }>("/api/health"),
+
+  register: (email: string, name: string, password: string, acceptedRules: boolean) =>
+    apiFetch<{ message: string; dev_verification_token?: string | null }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, name, password }),
+      body: JSON.stringify({ email, name, password, accepted_rules: acceptedRules }),
     }),
   verifyEmail: (token: string) =>
     apiFetch<User>("/api/auth/verify-email", {
       method: "POST",
       body: JSON.stringify({ token }),
     }),
-  login: (email: string, password: string) =>
-    apiFetch<{ access_token: string; user: User }>("/api/auth/login", {
+  login: (payload: { email: string; password: string; otp_code?: string; recovery_code?: string }) =>
+    apiFetch<AuthResult>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ ...payload, device_id: getDeviceId() }),
+    }),
+  logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  forgotPassword: (email: string) =>
+    apiFetch<{ message: string; dev_reset_token?: string | null }>("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    apiFetch<{ message: string }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password: newPassword }),
     }),
   me: () => apiFetch<User>("/api/auth/me"),
 
-  verifyPaper: (query: string, useLive = false) =>
+  setup2fa: (method: "totp" | "email") =>
+    apiFetch<{ method: string; secret?: string | null; otpauth_uri?: string | null; dev_email_code?: string | null }>(
+      `/api/account/2fa/setup?method=${method}`,
+      { method: "POST" }
+    ),
+  confirm2fa: (method: "totp" | "email", code: string) =>
+    apiFetch<{ enabled: boolean; method: string; recovery_codes: string[] }>("/api/account/2fa/confirm", {
+      method: "POST",
+      body: JSON.stringify({ method, code }),
+    }),
+  listSessions: () => apiFetch<SessionInfo[]>("/api/account/sessions"),
+  revokeSession: (id: number) => apiFetch<{ ok: boolean }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
+  myAlerts: () => apiFetch<AlertInfo[]>("/api/account/alerts"),
+  appealAlert: (alertId: number, reason: string) =>
+    apiFetch<AlertInfo>(`/api/account/alerts/${alertId}/appeal`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  exportData: () => apiFetch<Record<string, unknown>>("/api/account/export"),
+  deleteAccount: (password: string, otpCode: string) =>
+    apiFetch<{ deleted: boolean }>("/api/account", {
+      method: "DELETE",
+      body: JSON.stringify({ password, otp_code: otpCode }),
+    }),
+
+  verifyPaper: (query: string, useLive?: boolean) =>
     apiFetch<PaperDetail>("/api/papers/verify", {
       method: "POST",
-      body: JSON.stringify({ query, use_live: useLive }),
+      body: JSON.stringify(useLive === undefined ? { query } : { query, use_live: useLive }),
     }),
   uploadPaper: (form: FormData) =>
     apiFetch<PaperDetail>("/api/papers/upload", {
       method: "POST",
       body: form,
     }),
-  recheckPaper: (id: number | string, useLive = false) =>
-    apiFetch<PaperDetail>(`/api/papers/${id}/recheck?use_live=${useLive}`, { method: "POST" }),
+  recheckPaper: (id: number | string, useLive?: boolean) =>
+    apiFetch<PaperDetail>(
+      `/api/papers/${id}/recheck${useLive === undefined ? "" : `?use_live=${useLive}`}`,
+      { method: "POST" }
+    ),
   listPapers: (q = "") => apiFetch<PaperSummary[]>(`/api/papers?q=${encodeURIComponent(q)}`),
   getPaper: (id: number | string) => apiFetch<PaperDetail>(`/api/papers/${id}`),
   getRelatedPapers: (id: number | string, useLive?: boolean) =>
@@ -275,7 +370,7 @@ export const api = {
       body: JSON.stringify({ action_id: actionId, reason }),
     }),
   getModeratorQueue: () =>
-    apiFetch<{ reports: ReportItem[]; disputes: ProofVote[]; appeals: AppealItem[] }>("/api/moderator/queue"),
+    apiFetch<{ reports: ReportItem[]; disputes: ProofVote[]; appeals: AppealItem[]; alert_appeals: AlertInfo[] }>("/api/moderator/queue"),
   takeModeratorAction: (payload: {
     target_type: string;
     target_id: number;
@@ -291,6 +386,11 @@ export const api = {
     apiFetch<AppealItem>(`/api/moderator/appeals/${id}`, {
       method: "POST",
       body: JSON.stringify({ status, moderator_response: moderatorResponse }),
+    }),
+  resolveAlertAppeal: (id: number, decision: "overturned" | "final", response: string) =>
+    apiFetch<AlertInfo>(`/api/moderator/alerts/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ decision, response }),
     }),
 };
 

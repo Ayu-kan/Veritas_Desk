@@ -27,34 +27,44 @@ class Base(DeclarativeBase):
 
 
 def _migrate_sqlite_legacy_schema() -> None:
-    """Bring v1 SQLite tables (users, comments) in line with v2 models without losing existing users/papers."""
+    """Idempotently add new columns on existing SQLite tables without dropping user/paper data."""
     insp = inspect(engine)
     tables = set(insp.get_table_names())
     with engine.begin() as conn:
         if "users" in tables:
             user_cols = {col["name"] for col in insp.get_columns("users")}
-            if "email_verified" not in user_cols:
-                conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0"))
-                logger.info("Added users.email_verified column")
-            if "verification_token" not in user_cols:
-                conn.execute(text("ALTER TABLE users ADD COLUMN verification_token VARCHAR(128)"))
-                logger.info("Added users.verification_token column")
+            additions = [
+                ("email_verified", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("verification_token", "VARCHAR(128)"),
+                ("verification_expires_at", "DATETIME"),
+                ("accepted_rules_version", "VARCHAR(32)"),
+                ("two_fa_enabled", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("two_fa_method", "VARCHAR(16)"),
+                ("totp_secret", "VARCHAR(128)"),
+                ("totp_last_counter", "INTEGER"),
+                ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
+                ("locked_until", "DATETIME"),
+                ("alert_count", "INTEGER NOT NULL DEFAULT 0"),
+                ("posting_frozen", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("suspended_permanently", "BOOLEAN NOT NULL DEFAULT 0"),
+            ]
+            for col_name, col_def in additions:
+                if col_name not in user_cols:
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}"))
+                    logger.info("Added users.%s column", col_name)
 
         if "comments" in tables:
             comment_cols = {col["name"] for col in insp.get_columns("comments")}
             if "paper_id" not in comment_cols:
-                # Old v1 comments table referenced claim_id; replace so v2 paper comments work.
                 conn.execute(text("DROP TABLE comments"))
-                logger.info("Replaced legacy claim-based comments table with paper-based comments table")
+                logger.info("Replaced legacy claim-based comments table")
 
         if "papers" in tables:
             paper_cols = {col["name"] for col in insp.get_columns("papers")}
             if "abstract" not in paper_cols:
                 conn.execute(text("ALTER TABLE papers ADD COLUMN abstract TEXT"))
-                logger.info("Added papers.abstract column")
             if "title_match_note" not in paper_cols:
                 conn.execute(text("ALTER TABLE papers ADD COLUMN title_match_note TEXT"))
-                logger.info("Added papers.title_match_note column")
 
 
 def init_db() -> None:
